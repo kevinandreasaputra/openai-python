@@ -137,3 +137,49 @@ async def test_async_duplicate_tool_call_deltas(
     ) as stream:
         events = [event async for event in stream]
         assert_tool_stream(await stream.get_final_completion(), events, tool_call_chunks)
+
+
+@pytest.mark.respx2(base_url=base_url)
+def test_repeated_tool_call_identity(client: OpenAI, respx2_mock: MockRouter) -> None:
+    def chunk(delta: dict[str, Any], finish: str | None = None) -> dict[str, Any]:
+        return {
+            "id": "chatcmpl-test",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": "gpt-4o-mini",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+
+    tool_call = {
+        "index": 0,
+        "id": "call_s",
+        "type": "function",
+        "function": {"name": "get_weather", "arguments": ""},
+    }
+    chunks = [
+        chunk({"role": "assistant", "tool_calls": [tool_call]}),
+        chunk(
+            {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "call_s",
+                        "type": "function",
+                        "function": {"name": "get_weather", "arguments": '{"city":"SF"}'},
+                    }
+                ]
+            },
+            finish="tool_calls",
+        ),
+    ]
+    mock_tool_stream(respx2_mock, chunks)
+
+    with client.chat.completions.stream(model="gpt-4o-mini", messages=[]) as stream:
+        list(stream)
+        completion = stream.get_final_completion()
+
+    assert completion.choices[0].message.tool_calls is not None
+    tool = completion.choices[0].message.tool_calls[0]
+    assert tool.id == "call_s"
+    assert tool.function.name == "get_weather"
+    assert tool.function.arguments == '{"city":"SF"}'

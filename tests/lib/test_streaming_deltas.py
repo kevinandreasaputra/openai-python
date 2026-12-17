@@ -76,3 +76,41 @@ def test_invalid_indexed_delta(entry: object, error: type[Exception], message: s
     with pytest.raises(error) as exc_info:
         accumulate_delta({"content": [{"index": 0, "text": "a"}]}, {"content": [entry]})
     assert str(exc_info.value) == message
+
+
+def test_repeated_tool_call_identity_is_not_concatenated() -> None:
+    acc: dict[object, object] = {}
+    accumulate_delta(
+        acc,
+        {
+            "tool_calls": [
+                {
+                    "index": 0,
+                    "id": "call_s",
+                    "type": "function",
+                    "function": {"name": "get_weather", "arguments": ""},
+                }
+            ]
+        },
+    )
+    accumulate_delta(
+        acc,
+        {
+            "tool_calls": [
+                {
+                    "index": 0,
+                    "id": "call_s",
+                    "type": "function",
+                    "function": {"name": "get_weather", "arguments": '{"city":"SF"}'},
+                }
+            ]
+        },
+    )
+    assert acc["tool_calls"] == [
+        {
+            "index": 0,
+            "id": "call_s",
+            "type": "function",
+            "function": {"name": "get_weather", "arguments": '{"city":"SF"}'},
+        }
+    ]
